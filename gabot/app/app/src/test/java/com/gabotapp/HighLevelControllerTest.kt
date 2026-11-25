@@ -114,7 +114,7 @@ class HighLevelControllerTest {
 
         fixture.executor.onSerialLine("ERR: motor blocked")
 
-        assertEquals(SerialCommandExecutor.FAIL_STOP_COMMANDS, fixture.failStop)
+        assertEquals(RobotConfig.DEFAULT_FAIL_STOP_COMMANDS, fixture.failStop)
         assertEquals("ERR hl motor_blocked", fixture.responses.last())
         assertFalse(fixture.controller.isActive)
         assertEquals(HighLevelController.State.FAILED, fixture.controller.state)
@@ -145,7 +145,7 @@ class HighLevelControllerTest {
 
         assertFalse(fixture.controller.isActive)
         assertEquals(HighLevelController.State.FAILED, fixture.controller.state)
-        assertEquals(SerialCommandExecutor.FAIL_STOP_COMMANDS, fixture.failStop)
+        assertEquals(RobotConfig.DEFAULT_FAIL_STOP_COMMANDS, fixture.failStop)
     }
 
     @Test
@@ -155,7 +155,7 @@ class HighLevelControllerTest {
 
         fixture.scheduler.advanceBy(500L)
 
-        assertEquals(SerialCommandExecutor.FAIL_STOP_COMMANDS, fixture.failStop)
+        assertEquals(RobotConfig.DEFAULT_FAIL_STOP_COMMANDS, fixture.failStop)
         assertEquals("ERR hl timeout_waiting_for_shoulder_horizontal_40", fixture.responses.last())
     }
 
@@ -167,7 +167,7 @@ class HighLevelControllerTest {
         fixture.controller.handle(HighLevelCommand.GoTo("visible_object", null))
 
         assertEquals("ERR hl camera_unavailable", fixture.responses.last())
-        assertEquals(SerialCommandExecutor.FAIL_STOP_COMMANDS, fixture.failStop)
+        assertEquals(RobotConfig.DEFAULT_FAIL_STOP_COMMANDS, fixture.failStop)
         assertFalse(fixture.controller.isActive)
     }
 
@@ -231,7 +231,7 @@ class HighLevelControllerTest {
 
         assertFalse(fixture.controller.isActive)
         assertEquals(HighLevelController.State.IDLE, fixture.controller.state)
-        assertEquals(SerialCommandExecutor.FAIL_STOP_COMMANDS, fixture.failStop)
+        assertEquals(RobotConfig.DEFAULT_FAIL_STOP_COMMANDS, fixture.failStop)
         assertEquals("OK hl cancel", fixture.responses.last())
     }
 
@@ -244,7 +244,7 @@ class HighLevelControllerTest {
 
         assertTrue(fixture.controller.isActive)
         assertEquals(HighLevelController.State.PAUSED, fixture.controller.state)
-        assertEquals(SerialCommandExecutor.FAIL_STOP_COMMANDS, fixture.failStop)
+        assertEquals(RobotConfig.DEFAULT_FAIL_STOP_COMMANDS, fixture.failStop)
         assertEquals("OK hl pause", fixture.responses.last())
 
         fixture.controller.handle(HighLevelCommand.Resume)
@@ -315,7 +315,7 @@ class HighLevelControllerTest {
         fixture.controller.handle(HighLevelCommand.GoTo("visible_object", null))
 
         assertEquals("ERR hl serial_disconnected", fixture.responses.last())
-        assertEquals(SerialCommandExecutor.FAIL_STOP_COMMANDS, fixture.failStop)
+        assertEquals(RobotConfig.DEFAULT_FAIL_STOP_COMMANDS, fixture.failStop)
         assertFalse(fixture.controller.isActive)
     }
 

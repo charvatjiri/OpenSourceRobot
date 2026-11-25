@@ -6,7 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CommandPlannerTest {
-    private val planner = CommandPlanner()
+    private val config = RobotConfig()
+    private val planner = CommandPlanner(config)
 
     @Test
     fun plansSearchWhenObjectIsNotVisible() {
@@ -28,7 +29,7 @@ class CommandPlannerTest {
 
         val exhausted = planner.plan(
             HighLevelCommand.GoTo("visible_object", null),
-            state(visible = false, attempts = CommandPlanner.MAX_SEARCH_ATTEMPTS)
+            state(visible = false, attempts = config.maximumSearchAttempts)
         )
         assertTrue(exhausted is PlanningResult.Error)
     }
@@ -137,7 +138,7 @@ class CommandPlannerTest {
             state(
                 centerX = 0.2f,
                 collectStage = CollectStage.CENTER_OBJECT,
-                collectCenterAttempts = CommandPlanner.MAX_COLLECT_CENTER_ATTEMPTS
+                collectCenterAttempts = config.maximumCollectCenterAttempts
             )
         )
         assertTrue(exhausted is PlanningResult.Error)
@@ -186,6 +187,62 @@ class CommandPlannerTest {
 
         assertEquals("look center", result.plan.label)
         assertEquals(listOf("shoulder horizontal 0"), result.plan.commands.map { it.command })
+    }
+
+    @Test
+    fun injectedCalibrationControlsMovementVisionAndLimits() {
+        val calibrated = RobotConfig(
+            wheelSearchSpeed = 7,
+            wheelCenteringSpeed = 9,
+            shoulderLookSpeed = 22,
+            approachSpeed = 11,
+            lookDurationMs = 120L,
+            searchDurationMs = 130L,
+            centeringDurationMs = 140L,
+            gotoApproachDurationMs = 150L,
+            cameraSettleMs = 160L,
+            cameraCenterDeadZone = 0.2f,
+            minimumVisionConfidence = 0.8f,
+            maximumSearchAttempts = 2
+        )
+        val calibratedPlanner = CommandPlanner(calibrated)
+
+        val search = calibratedPlanner.plan(
+            HighLevelCommand.GoTo("visible_object", null),
+            state(visible = false)
+        ) as PlanningResult.Execute
+        assertEquals(PlannedCommand("wheels rl 7", 130L), search.plan.commands[0])
+        assertEquals(PlannedCommand("wheels rl 0", 160L), search.plan.commands[1])
+
+        val center = calibratedPlanner.plan(
+            HighLevelCommand.GoTo("visible_object", null),
+            state(centerX = 0.25f)
+        ) as PlanningResult.Execute
+        assertEquals(PlannedCommand("wheels rl -9", 140L), center.plan.commands[0])
+
+        val look = calibratedPlanner.plan(
+            HighLevelCommand.Look(HighLevelCommand.Direction.RIGHT),
+            state(cameraAvailable = false)
+        ) as PlanningResult.Execute
+        assertEquals(PlannedCommand("shoulder horizontal 22", 120L), look.plan.commands[0])
+
+        val approach = calibratedPlanner.plan(
+            HighLevelCommand.GoTo("visible_object", null),
+            state(centerX = 0.5f)
+        ) as PlanningResult.Execute
+        assertEquals(PlannedCommand("wheels fb 11", 150L), approach.plan.commands[1])
+
+        val lowConfidence = calibratedPlanner.plan(
+            HighLevelCommand.GoTo("visible_object", null),
+            state().copy(visionResult = state().visionResult.copy(confidence = 0.7f))
+        ) as PlanningResult.Execute
+        assertTrue(lowConfidence.plan.countsAsSearchAttempt)
+
+        val exhausted = calibratedPlanner.plan(
+            HighLevelCommand.GoTo("visible_object", null),
+            state(visible = false, attempts = 2)
+        )
+        assertTrue(exhausted is PlanningResult.Error)
     }
 
     private fun execute(command: HighLevelCommand, state: RobotState): PlanningResult.Execute {

@@ -57,7 +57,7 @@ class SerialCommandExecutorTest {
 
         fixture.scheduler.advanceBy(500L)
 
-        assertEquals(SerialCommandExecutor.FAIL_STOP_COMMANDS, fixture.failStop)
+        assertEquals(RobotConfig.DEFAULT_FAIL_STOP_COMMANDS, fixture.failStop)
         assertEquals(
             SerialCommandExecutor.ExecutionResult.Timeout("move"),
             fixture.results.single()
@@ -89,6 +89,27 @@ class SerialCommandExecutorTest {
         assertEquals(SerialCommandExecutor.ExecutionResult.SendFailed("move"), results.single())
         scheduler.advanceBy(SerialCommandExecutor.DEFAULT_TIMEOUT_MS)
         assertEquals(1, results.size)
+    }
+
+    @Test
+    fun timeoutUsesConfiguredFailStopSequence() {
+        val scheduler = FakeCommandScheduler()
+        val failStop = mutableListOf<String>()
+        val configuredCommands = listOf("wheels fb 0", "custom actuator stop")
+        val executor = SerialCommandExecutor(
+            sendCommand = { true },
+            sendFailStopCommand = { command -> failStop.add(command) },
+            onLog = {},
+            onComplete = {},
+            timeoutMs = 500L,
+            failStopCommands = configuredCommands,
+            scheduler = scheduler
+        )
+
+        executor.execute("movement", listOf("wheels fb 11"))
+        scheduler.advanceBy(500L)
+
+        assertEquals(configuredCommands, failStop)
     }
 
     private class Fixture(timeoutMs: Long = 1_000L) {

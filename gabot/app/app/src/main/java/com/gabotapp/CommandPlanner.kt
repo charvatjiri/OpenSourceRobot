@@ -1,6 +1,8 @@
 package com.gabotapp
 
-class CommandPlanner {
+class CommandPlanner(
+    private val config: RobotConfig = RobotConfig()
+) {
     fun plan(command: HighLevelCommand, state: RobotState): PlanningResult {
         if (!state.serialConnected) {
             return PlanningResult.Error("serial disconnected")
@@ -33,15 +35,15 @@ class CommandPlanner {
             )
         }
         val speed = when (command.direction) {
-            HighLevelCommand.Direction.LEFT -> -LOOK_SPEED
-            HighLevelCommand.Direction.RIGHT -> LOOK_SPEED
+            HighLevelCommand.Direction.LEFT -> -config.shoulderLookSpeed
+            HighLevelCommand.Direction.RIGHT -> config.shoulderLookSpeed
             HighLevelCommand.Direction.CENTER -> 0
         }
         return PlanningResult.Execute(
             CommandPlan(
                 label = "look ${command.direction.name.lowercase()}",
                 commands = listOf(
-                    PlannedCommand("shoulder horizontal $speed", LOOK_DURATION_MS),
+                    PlannedCommand("shoulder horizontal $speed", config.lookDurationMs),
                     PlannedCommand("shoulder horizontal 0")
                 )
             )
@@ -59,16 +61,22 @@ class CommandPlanner {
 
         val vision = state.visionResult
         if (!hasUsableVision(state, targetName(command))) {
-            if (state.searchAttempts >= MAX_SEARCH_ATTEMPTS) {
-                return PlanningResult.Error("object not found after $MAX_SEARCH_ATTEMPTS attempts")
+            if (state.searchAttempts >= config.maximumSearchAttempts) {
+                return PlanningResult.Error(
+                    "object not found after ${config.maximumSearchAttempts} attempts"
+                )
             }
-            val direction = if (state.searchAttempts % 2 == 0) SEARCH_SPEED else -SEARCH_SPEED
+            val direction = if (state.searchAttempts % 2 == 0) {
+                config.wheelSearchSpeed
+            } else {
+                -config.wheelSearchSpeed
+            }
             return PlanningResult.Execute(
                 CommandPlan(
                     label = "search object",
                     commands = listOf(
-                        PlannedCommand("wheels rl $direction", SEARCH_DURATION_MS),
-                        PlannedCommand("wheels rl 0", CAMERA_SETTLE_MS)
+                        PlannedCommand("wheels rl $direction", config.searchDurationMs),
+                        PlannedCommand("wheels rl 0", config.cameraSettleMs)
                     ),
                     replanAfterCompletion = true,
                     countsAsSearchAttempt = true
@@ -76,11 +84,11 @@ class CommandPlanner {
             )
         }
 
-        if (vision.centerX < CENTER_LEFT) {
-            return centeringPlan(-CENTERING_SPEED, "center left")
+        if (vision.centerX < config.cameraCenterLeft) {
+            return centeringPlan(-config.wheelCenteringSpeed, "center left")
         }
-        if (vision.centerX > CENTER_RIGHT) {
-            return centeringPlan(CENTERING_SPEED, "center right")
+        if (vision.centerX > config.cameraCenterRight) {
+            return centeringPlan(config.wheelCenteringSpeed, "center right")
         }
 
         val targetLabel = when (command) {
@@ -90,11 +98,11 @@ class CommandPlanner {
         }
         val commands = mutableListOf(
             PlannedCommand("wheels rl 0"),
-            PlannedCommand("wheels fb $APPROACH_SPEED", APPROACH_DURATION_MS),
+            PlannedCommand("wheels fb ${config.approachSpeed}", config.gotoApproachDurationMs),
             PlannedCommand("wheels fb 0")
         )
         if (collect) {
-            commands += PlannedCommand("grab 0", GRAB_DURATION_MS)
+            commands += PlannedCommand("grab 0", config.grabDurationMs)
             commands += PlannedCommand("grab 1")
         }
         return PlanningResult.Execute(
@@ -127,16 +135,22 @@ class CommandPlanner {
                 nextStage = CollectStage.CENTER_OBJECT
             )
         }
-        if (state.searchAttempts >= MAX_SEARCH_ATTEMPTS) {
-            return PlanningResult.Error("object not found after $MAX_SEARCH_ATTEMPTS attempts")
+        if (state.searchAttempts >= config.maximumSearchAttempts) {
+            return PlanningResult.Error(
+                "object not found after ${config.maximumSearchAttempts} attempts"
+            )
         }
-        val direction = if (state.searchAttempts % 2 == 0) SEARCH_SPEED else -SEARCH_SPEED
+        val direction = if (state.searchAttempts % 2 == 0) {
+            config.wheelSearchSpeed
+        } else {
+            -config.wheelSearchSpeed
+        }
         return PlanningResult.Execute(
             CommandPlan(
                 label = "collect search object",
                 commands = listOf(
-                    PlannedCommand("wheels rl $direction", SEARCH_DURATION_MS),
-                    PlannedCommand("wheels rl 0", CAMERA_SETTLE_MS)
+                    PlannedCommand("wheels rl $direction", config.searchDurationMs),
+                    PlannedCommand("wheels rl 0", config.cameraSettleMs)
                 ),
                 replanAfterCompletion = true,
                 countsAsSearchAttempt = true,
@@ -158,15 +172,16 @@ class CommandPlanner {
                 nextStage = CollectStage.APPROACH_OBJECT
             )
         }
-        if (state.collectCenterAttempts >= MAX_COLLECT_CENTER_ATTEMPTS) {
+        if (state.collectCenterAttempts >= config.maximumCollectCenterAttempts) {
             return PlanningResult.Error(
-                "collect center iteration limit reached after $MAX_COLLECT_CENTER_ATTEMPTS attempts"
+                "collect center iteration limit reached after " +
+                    "${config.maximumCollectCenterAttempts} attempts"
             )
         }
-        return if (state.visionResult.centerX < CENTER_LEFT) {
-            collectCenteringPlan(-CENTERING_SPEED, "collect center left")
+        return if (state.visionResult.centerX < config.cameraCenterLeft) {
+            collectCenteringPlan(-config.wheelCenteringSpeed, "collect center left")
         } else {
-            collectCenteringPlan(CENTERING_SPEED, "collect center right")
+            collectCenteringPlan(config.wheelCenteringSpeed, "collect center right")
         }
     }
 
@@ -183,17 +198,21 @@ class CommandPlanner {
                 nextStage = CollectStage.CENTER_OBJECT
             )
         }
-        if (state.collectApproachAttempts >= MAX_COLLECT_APPROACH_ATTEMPTS) {
+        if (state.collectApproachAttempts >= config.maximumCollectApproachAttempts) {
             return PlanningResult.Error(
-                "collect approach iteration limit reached after $MAX_COLLECT_APPROACH_ATTEMPTS attempts"
+                "collect approach iteration limit reached after " +
+                    "${config.maximumCollectApproachAttempts} attempts"
             )
         }
         return PlanningResult.Execute(
             CommandPlan(
                 label = "collect approach object",
                 commands = listOf(
-                    PlannedCommand("wheels fb $APPROACH_SPEED", COLLECT_APPROACH_DURATION_MS),
-                    PlannedCommand("wheels fb 0", CAMERA_SETTLE_MS)
+                    PlannedCommand(
+                        "wheels fb ${config.approachSpeed}",
+                        config.collectApproachDurationMs
+                    ),
+                    PlannedCommand("wheels fb 0", config.cameraSettleMs)
                 ),
                 replanAfterCompletion = true,
                 collectStageAfterCompletion = CollectStage.VERIFY_OBJECT,
@@ -203,9 +222,10 @@ class CommandPlanner {
     }
 
     private fun planCollectVerify(targetName: String, state: RobotState): PlanningResult {
-        if (state.collectVerifyAttempts >= MAX_COLLECT_VERIFY_ATTEMPTS) {
+        if (state.collectVerifyAttempts >= config.maximumCollectVerifyAttempts) {
             return PlanningResult.Error(
-                "collect verify iteration limit reached after $MAX_COLLECT_VERIFY_ATTEMPTS attempts"
+                "collect verify iteration limit reached after " +
+                    "${config.maximumCollectVerifyAttempts} attempts"
             )
         }
         if (!hasUsableVision(state, targetName)) {
@@ -236,7 +256,7 @@ class CommandPlanner {
                 commands = listOf(
                     PlannedCommand("wheels fb 0"),
                     PlannedCommand("wheels rl 0"),
-                    PlannedCommand("grab 0", GRAB_DURATION_MS),
+                    PlannedCommand("grab 0", config.grabDurationMs),
                     PlannedCommand("grab 1")
                 ),
                 replanAfterCompletion = true,
@@ -248,8 +268,8 @@ class CommandPlanner {
         CommandPlan(
             label = label,
             commands = listOf(
-                PlannedCommand("wheels rl $speed", CENTERING_DURATION_MS),
-                PlannedCommand("wheels rl 0", CAMERA_SETTLE_MS)
+                PlannedCommand("wheels rl $speed", config.centeringDurationMs),
+                PlannedCommand("wheels rl 0", config.cameraSettleMs)
             ),
             replanAfterCompletion = true
         )
@@ -259,8 +279,8 @@ class CommandPlanner {
         CommandPlan(
             label = label,
             commands = listOf(
-                PlannedCommand("wheels rl $speed", CENTERING_DURATION_MS),
-                PlannedCommand("wheels rl 0", CAMERA_SETTLE_MS)
+                PlannedCommand("wheels rl $speed", config.centeringDurationMs),
+                PlannedCommand("wheels rl 0", config.cameraSettleMs)
             ),
             replanAfterCompletion = true,
             collectStageAfterCompletion = CollectStage.CENTER_OBJECT,
@@ -284,11 +304,11 @@ class CommandPlanner {
 
     private fun hasUsableVision(state: RobotState, targetName: String?): Boolean =
         state.visionResult.objectVisible &&
-            state.visionResult.confidence >= MIN_CONFIDENCE &&
+            state.visionResult.confidence >= config.minimumVisionConfidence &&
             targetMatchesVision(targetName, state.visionResult.objectName)
 
     private fun isCentered(vision: VisionModule.Result): Boolean =
-        vision.centerX >= CENTER_LEFT && vision.centerX <= CENTER_RIGHT
+        vision.centerX >= config.cameraCenterLeft && vision.centerX <= config.cameraCenterRight
 
     private fun targetName(command: HighLevelCommand): String? = when (command) {
         is HighLevelCommand.Collect -> command.objectName
@@ -313,25 +333,4 @@ class CommandPlanner {
             else -> targetName.trim().lowercase()
         }
 
-    companion object {
-        const val MIN_CONFIDENCE = 0.25f
-        const val CENTER_LEFT = 0.4f
-        const val CENTER_RIGHT = 0.6f
-        const val MAX_SEARCH_ATTEMPTS = 6
-        const val MAX_COLLECT_CENTER_ATTEMPTS = 8
-        const val MAX_COLLECT_APPROACH_ATTEMPTS = 4
-        const val MAX_COLLECT_VERIFY_ATTEMPTS = 4
-
-        private const val LOOK_SPEED = 40
-        private const val SEARCH_SPEED = 15
-        private const val CENTERING_SPEED = 15
-        private const val APPROACH_SPEED = 15
-        private const val LOOK_DURATION_MS = 400L
-        private const val SEARCH_DURATION_MS = 350L
-        private const val CENTERING_DURATION_MS = 250L
-        private const val APPROACH_DURATION_MS = 500L
-        private const val COLLECT_APPROACH_DURATION_MS = 350L
-        private const val GRAB_DURATION_MS = 500L
-        private const val CAMERA_SETTLE_MS = 250L
-    }
 }

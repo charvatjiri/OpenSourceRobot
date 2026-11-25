@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity(), SerialInterface.SerialListener, Blueto
     private var pendingBluetoothResponse: ExpectedBluetoothResponse? = null
     private val highLevelCommandParser = HighLevelCommandParser()
     private val highLevelResponseFormatter = HighLevelResponseFormatter()
+    private val robotConfig = RobotConfig()
     private lateinit var serialCommandExecutor: SerialCommandExecutor
     private lateinit var highLevelController: HighLevelController
     private lateinit var visionModule: VisionModule
@@ -209,7 +210,7 @@ class MainActivity : ComponentActivity(), SerialInterface.SerialListener, Blueto
 
     private fun initHighLevelController() {
         highLevelController = HighLevelController(
-            planner = CommandPlanner(),
+            planner = CommandPlanner(robotConfig),
             serialExecutor = serialCommandExecutor,
             stateProvider = {
                 RobotState(
@@ -250,7 +251,8 @@ class MainActivity : ComponentActivity(), SerialInterface.SerialListener, Blueto
             sendCommand = { command -> sendSerialCommand(command, source = "HL") },
             sendFailStopCommand = { command -> sendSerialCommand(command, source = "HL fail-stop") },
             onLog = ::addLog,
-            onComplete = { result -> addLog("Unexpected serial execution result: $result") }
+            onComplete = { result -> addLog("Unexpected serial execution result: $result") },
+            failStopCommands = robotConfig.failStopCommands
         )
     }
 

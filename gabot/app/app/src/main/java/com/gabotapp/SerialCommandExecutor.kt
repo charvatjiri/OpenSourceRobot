@@ -26,6 +26,7 @@ class SerialCommandExecutor(
     private val onLog: (String) -> Unit,
     private val onComplete: (ExecutionResult) -> Unit,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    private val failStopCommands: List<String> = RobotConfig.DEFAULT_FAIL_STOP_COMMANDS,
     private val scheduler: CommandScheduler = AndroidCommandScheduler()
 ) {
     private val queue = ArrayDeque<PlannedCommand>()
@@ -158,7 +159,7 @@ class SerialCommandExecutor(
     }
 
     private fun sendFailStopCommands() {
-        FAIL_STOP_COMMANDS.forEach { command ->
+        failStopCommands.forEach { command ->
             sendFailStopCommand(command)
         }
     }
@@ -194,13 +195,6 @@ class SerialCommandExecutor(
             "wheels rl 0",
             "grab 1",
             "release 1"
-        )
-
-        val FAIL_STOP_COMMANDS = listOf(
-            "shoulder horizontal 0",
-            "shoulder vertical 0",
-            "wheels fb 0",
-            "wheels rl 0"
         )
     }
 }
