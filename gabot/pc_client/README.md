@@ -53,7 +53,17 @@ done
 
 If the system log is not writable, the application reports a warning and falls back to `gabot-pc-client.log` in its current working directory.
 
-## Linux RFCOMM service
+## Wrist Velocity Control
+
+The wrist buttons require GABOT firmware 3.1.5 or later. Holding a button sends
+±20 degrees/s, refreshed every 100 ms. Releasing it sends speed 0 immediately.
+The firmware generates smooth motion locally and stops after 300 ms without a
+refresh. Changing tabs/layout, losing window focus, disconnecting, or closing the
+application cancels the hold. There is no queue of degree-by-degree positions.
+Older firmware rejects velocity commands; the client then stops and blocks wrist
+controls until reconnection. Install the matching firmware before using this mode.
+
+## Linux RFCOMM Service Setup
 
 GabotPcClient uses a system RFCOMM device to connect to GabotApp. Install the included service on Linux with:
 

@@ -60,12 +60,13 @@ import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import com.gabot.shared.BinaryControlState
 import com.gabot.shared.ControllerCommands
-import com.gabot.shared.WristPosition
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 
-private const val APP_VERSION = "0.1.8"
+private const val APP_VERSION = "0.1.9"
 
 fun main() = application {
     val appState = remember { GabotPcState() }
@@ -91,6 +92,14 @@ fun main() = application {
         title = "GabotPcClient $APP_VERSION",
         state = WindowState(size = DpSize(1180.dp, 760.dp))
     ) {
+        DisposableEffect(window) {
+            val listener = object : WindowAdapter() {
+                override fun windowLostFocus(event: WindowEvent) = appState.onWindowFocusChanged(false)
+                override fun windowGainedFocus(event: WindowEvent) = appState.onWindowFocusChanged(true)
+            }
+            window.addWindowFocusListener(listener)
+            onDispose { window.removeWindowFocusListener(listener) }
+        }
         MaterialTheme(
             colorScheme = darkColorScheme(
                 primary = Color(0xFFF2B84B),
@@ -123,6 +132,8 @@ private class GabotPcState : SerialBluetoothClient.Listener {
     val logMessages = mutableStateListOf<String>()
     var selectedPort by mutableStateOf<SerialBluetoothClient.PortInfo?>(null)
     var connected by mutableStateOf(false)
+    var windowFocused by mutableStateOf(true)
+        private set
     var statusText by mutableStateOf("Disconnected")
     var commandText by mutableStateOf("version")
 
@@ -150,16 +161,28 @@ private class GabotPcState : SerialBluetoothClient.Listener {
         client.connect(selected.systemName)
     }
 
-    fun disconnect() = client.disconnect()
+    fun disconnect() {
+        wristMotion.stopAll()
+        client.disconnect()
+    }
 
     fun sendCommand() = sendLine(commandText)
 
     fun sendLine(command: String) {
-        if (transmit(command)) wristMotion.observeManualCommand(command)
+        transmit(command)
     }
 
     fun stepWrist(axis: WristAxis, delta: Int) {
-        if (connected) wristMotion.step(axis, delta)
+        if (connected && windowFocused) wristMotion.step(axis, delta)
+    }
+
+    fun onWindowFocusChanged(focused: Boolean) {
+        windowFocused = focused
+        if (!focused) wristMotion.stopAll()
+    }
+
+    fun releaseWrist(axis: WristAxis, delta: Int) {
+        if (connected) wristMotion.release(axis, delta)
     }
 
     private fun transmit(command: String): Boolean {
@@ -172,7 +195,10 @@ private class GabotPcState : SerialBluetoothClient.Listener {
 
     fun clearLog() = logMessages.clear()
 
-    fun destroy() = client.destroy()
+    fun destroy() {
+        wristMotion.stopAll()
+        client.destroy()
+    }
 
     override fun onConnectionStateChanged(connected: Boolean) {
         this.connected = connected
@@ -218,9 +244,10 @@ private fun ClientScreen(state: GabotPcState) {
             ConsoleView(state)
         } else {
             DirectController(
-                enabled = state.connected,
+                enabled = state.connected && state.windowFocused,
                 onCommand = state::sendLine,
                 onWristStep = state::stepWrist,
+                onWristRelease = state::releaseWrist,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -384,6 +411,7 @@ private fun DirectController(
     enabled: Boolean,
     onCommand: (String) -> Unit,
     onWristStep: (WristAxis, Int) -> Unit,
+    onWristRelease: (WristAxis, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier) {
@@ -395,7 +423,7 @@ private fun DirectController(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GrabReleaseControls(enabled, onCommand, Modifier.width(100.dp))
-                WristPad(enabled, onWristStep, Modifier.weight(1f), compact = true)
+                WristPad(enabled, onWristStep, onWristRelease, Modifier.weight(1f), compact = true)
                 ArmPad(enabled, onCommand, Modifier.weight(1f), compact = true)
                 WheelsPad(enabled, onCommand, Modifier.weight(1f), compact = true)
             }
@@ -411,7 +439,7 @@ private fun DirectController(
                     Modifier.fillMaxWidth().widthIn(max = 420.dp),
                     horizontal = true
                 )
-                WristPad(enabled, onWristStep, Modifier.fillMaxWidth().widthIn(max = 420.dp))
+                WristPad(enabled, onWristStep, onWristRelease, Modifier.fillMaxWidth().widthIn(max = 420.dp))
                 ArmPad(enabled, onCommand, Modifier.fillMaxWidth().widthIn(max = 420.dp))
                 WheelsPad(enabled, onCommand, Modifier.fillMaxWidth().widthIn(max = 420.dp))
                 Spacer(Modifier.height(8.dp))
@@ -509,17 +537,18 @@ private fun ToggleCommandButton(
 private fun WristPad(
     enabled: Boolean,
     onStep: (WristAxis, Int) -> Unit,
+    onRelease: (WristAxis, Int) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
     ControllerCard("WRIST", modifier, compact) { buttonWidth, buttonHeight, centerSize ->
-        RepeatingCommandButton("UP", enabled, { onStep(WristAxis.VERTICAL, -1) }, width = buttonWidth, height = buttonHeight)
+        RepeatingCommandButton("UP", enabled, { onStep(WristAxis.VERTICAL, -1) }, { onRelease(WristAxis.VERTICAL, -1) }, width = buttonWidth, height = buttonHeight)
         DirectionRow(centerSize) {
-            RepeatingCommandButton("L", enabled, { onStep(WristAxis.HORIZONTAL, 1) }, width = buttonWidth, height = buttonHeight)
+            RepeatingCommandButton("L", enabled, { onStep(WristAxis.HORIZONTAL, 1) }, { onRelease(WristAxis.HORIZONTAL, 1) }, width = buttonWidth, height = buttonHeight)
             DirectionCenter(centerSize)
-            RepeatingCommandButton("R", enabled, { onStep(WristAxis.HORIZONTAL, -1) }, width = buttonWidth, height = buttonHeight)
+            RepeatingCommandButton("R", enabled, { onStep(WristAxis.HORIZONTAL, -1) }, { onRelease(WristAxis.HORIZONTAL, -1) }, width = buttonWidth, height = buttonHeight)
         }
-        RepeatingCommandButton("DOWN", enabled, { onStep(WristAxis.VERTICAL, 1) }, width = buttonWidth, height = buttonHeight)
+        RepeatingCommandButton("DOWN", enabled, { onStep(WristAxis.VERTICAL, 1) }, { onRelease(WristAxis.VERTICAL, 1) }, width = buttonWidth, height = buttonHeight)
     }
 }
 
@@ -641,23 +670,26 @@ private fun RepeatingCommandButton(
     label: String,
     enabled: Boolean,
     onStep: () -> Unit,
+    onRelease: () -> Unit,
     modifier: Modifier = Modifier,
     width: Dp = 78.dp,
     height: Dp = 52.dp
 ) {
     val currentOnStep by rememberUpdatedState(onStep)
+    val currentOnRelease by rememberUpdatedState(onRelease)
     ControlSurface(label, enabled, modifier, width, height) {
         coroutineScope {
             val movementJob = launch {
                 while (true) {
                     currentOnStep()
-                    delay(WristPosition.STEP_INTERVAL_MS)
+                    delay(WristMotionController.HEARTBEAT_MS)
                 }
             }
             try {
                 tryAwaitRelease()
             } finally {
                 movementJob.cancel()
+                currentOnRelease()
             }
         }
     }

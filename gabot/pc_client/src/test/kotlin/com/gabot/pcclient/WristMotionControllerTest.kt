@@ -6,106 +6,111 @@ import kotlin.test.assertTrue
 
 class WristMotionControllerTest {
     @Test
-    fun `delayed acknowledgement does not queue or skip positions`() {
-        val fixture = Fixture()
-        fixture.controller.step(WristAxis.HORIZONTAL, 1)
-        repeat(30) { fixture.controller.step(WristAxis.HORIZONTAL, 1) }
-        assertEquals(listOf("wrist horizontal 81"), fixture.sent)
-        assertEquals(81, fixture.controller.position.horizontal)
-
-        fixture.controller.onLine("OK motor 81")
-        fixture.controller.step(WristAxis.HORIZONTAL, 1)
-        assertEquals(listOf("wrist horizontal 81", "wrist horizontal 82"), fixture.sent)
+    fun `hold sends speed and heartbeat rather than position steps`() {
+        val f = Fixture()
+        f.controller.step(WristAxis.HORIZONTAL, 1)
+        f.time = 99L
+        f.controller.step(WristAxis.HORIZONTAL, 1)
+        assertEquals(listOf("wrist horizontal speed 20"), f.sent)
+        f.time = 100L
+        f.controller.step(WristAxis.HORIZONTAL, 1)
+        assertEquals(List(2) { "wrist horizontal speed 20" }, f.sent)
     }
 
     @Test
-    fun `late reply after release cannot start another movement`() {
-        val fixture = Fixture()
-        fixture.controller.step(WristAxis.VERTICAL, -1)
-        repeat(5) { fixture.controller.step(WristAxis.VERTICAL, -1) }
-        fixture.controller.onLine("OK motor 99")
-        assertEquals(listOf("wrist vertical 99"), fixture.sent)
+    fun `release sends immediate zero and late reply cannot restart movement`() {
+        val f = Fixture()
+        f.controller.step(WristAxis.VERTICAL, -1)
+        f.controller.release(WristAxis.VERTICAL, -1)
+        f.controller.onLine("OK wrist vertical speed -20")
+        f.time = 1_000L
+        assertEquals(listOf("wrist vertical speed -20", "wrist vertical speed 0"), f.sent)
     }
 
     @Test
-    fun `telemetry and unrelated acknowledgements do not release pacing`() {
-        val fixture = Fixture()
-        fixture.controller.step(WristAxis.VERTICAL, -1)
-        listOf("12.05 V", "OK wheels fb 0", "OK motor 120").forEach {
-            fixture.controller.onLine(it)
-            fixture.controller.step(WristAxis.VERTICAL, -1)
-        }
-        assertEquals(listOf("wrist vertical 99"), fixture.sent)
+    fun `missing replies do not create position bursts or catch up heartbeats`() {
+        val f = Fixture()
+        f.controller.step(WristAxis.VERTICAL, -1)
+        f.time = 1_000L
+        f.controller.step(WristAxis.VERTICAL, -1)
+        assertEquals(List(2) { "wrist vertical speed -20" }, f.sent)
     }
 
     @Test
-    fun `both axes share a single outstanding command`() {
-        val fixture = Fixture()
-        fixture.controller.step(WristAxis.HORIZONTAL, 1)
-        fixture.controller.step(WristAxis.VERTICAL, -1)
-        assertEquals(1, fixture.sent.size)
-        fixture.controller.onLine("OK motor 81")
-        fixture.controller.step(WristAxis.VERTICAL, -1)
-        assertEquals(listOf("wrist horizontal 81", "wrist vertical 99"), fixture.sent)
+    fun `axes have independent heartbeats and stop together on shutdown`() {
+        val f = Fixture()
+        f.controller.step(WristAxis.HORIZONTAL, 1)
+        f.controller.step(WristAxis.VERTICAL, -1)
+        f.controller.stopAll()
+        assertEquals(listOf("wrist horizontal speed 20", "wrist vertical speed -20",
+            "wrist horizontal speed 0", "wrist vertical speed 0"), f.sent)
+        f.controller.stopAll()
+        assertEquals(4, f.sent.size)
     }
 
     @Test
-    fun `timeout blocks further motion until reconnection without flooding errors`() {
-        val fixture = Fixture()
-        fixture.controller.step(WristAxis.VERTICAL, -1)
-        fixture.timeMs = 1_500L
-        repeat(10) { fixture.controller.step(WristAxis.VERTICAL, -1) }
-        fixture.controller.onLine("OK motor 99")
-        fixture.controller.step(WristAxis.VERTICAL, -1)
-        assertEquals(1, fixture.sent.size)
-        assertEquals(1, fixture.errors.size)
-        fixture.controller.onConnectionChanged()
-        fixture.controller.step(WristAxis.VERTICAL, -1)
-        assertEquals("wrist vertical 98", fixture.sent.last())
+    fun `old button release does not cancel new direction`() {
+        val f = Fixture()
+        f.controller.step(WristAxis.HORIZONTAL, 1)
+        f.controller.step(WristAxis.HORIZONTAL, -1)
+        f.controller.release(WristAxis.HORIZONTAL, 1)
+        assertEquals("wrist horizontal speed -20", f.sent.last())
+        f.controller.release(WristAxis.HORIZONTAL, -1)
+        assertEquals("wrist horizontal speed 0", f.sent.last())
     }
 
     @Test
-    fun `failed transmission does not advance local position`() {
-        val controller = WristMotionController(send = { false }, onError = {})
-        controller.step(WristAxis.HORIZONTAL, 1)
-        assertEquals(80, controller.position.horizontal)
+    fun `old firmware or serial errors stop both axes and block further motion`() {
+        val f = Fixture()
+        f.controller.step(WristAxis.HORIZONTAL, 1)
+        f.controller.step(WristAxis.VERTICAL, 1)
+        f.controller.onLine("ERR: invalid wrist horizontal value")
+        val stopped = f.sent.toList()
+        f.time = 100L
+        f.controller.step(WristAxis.HORIZONTAL, 1)
+        assertEquals(stopped, f.sent)
+        assertEquals(listOf("wrist horizontal speed 0", "wrist vertical speed 0"),
+            f.sent.takeLast(2))
+        assertEquals(1, f.errors.size)
     }
 
     @Test
-    fun `manual positioning and reconnection preserve the next step origin`() {
-        val fixture = Fixture()
-        fixture.controller.observeManualCommand("WRIST horizontal 120\n")
-        fixture.controller.onConnectionChanged()
-        fixture.controller.step(WristAxis.HORIZONTAL, -1)
-        assertEquals(listOf("wrist horizontal 119"), fixture.sent)
+    fun `disconnect clears holds and reconnection does not resume automatically`() {
+        val f = Fixture()
+        f.controller.step(WristAxis.HORIZONTAL, 1)
+        f.controller.onConnectionChanged()
+        f.controller.release(WristAxis.HORIZONTAL, 1)
+        f.controller.onLine("OK wrist horizontal speed 20")
+        assertEquals(1, f.sent.size)
+        f.controller.step(WristAxis.HORIZONTAL, -1)
+        assertEquals("wrist horizontal speed -20", f.sent.last())
     }
 
     @Test
-    fun `range boundaries produce no redundant commands`() {
-        val fixture = Fixture()
-        fixture.controller.observeManualCommand("wrist horizontal 150")
-        fixture.controller.observeManualCommand("wrist vertical 50")
-        fixture.controller.step(WristAxis.HORIZONTAL, 1)
-        fixture.controller.step(WristAxis.VERTICAL, -1)
-        assertTrue(fixture.sent.isEmpty())
+    fun `send failure stops attempts until reconnect`() {
+        val sent = mutableListOf<String>()
+        val controller = WristMotionController(send = { sent.add(it); false }, onError = {})
+        controller.step(WristAxis.VERTICAL, -1)
+        val stopped = sent.toList()
+        repeat(5) { controller.step(WristAxis.VERTICAL, -1) }
+        assertEquals(stopped, sent)
+        assertEquals("wrist vertical speed 0", sent.last())
     }
 
     @Test
-    fun `error response stops repetition`() {
-        val fixture = Fixture()
-        fixture.controller.step(WristAxis.VERTICAL, -1)
-        fixture.controller.onLine("ERR: serial disconnected")
-        repeat(10) { fixture.controller.step(WristAxis.VERTICAL, -1) }
-        assertEquals(1, fixture.sent.size)
-        assertEquals(1, fixture.errors.size)
+    fun `neutral input never starts movement`() {
+        val f = Fixture()
+        f.controller.step(WristAxis.HORIZONTAL, 0)
+        f.controller.release(WristAxis.HORIZONTAL, 0)
+        assertTrue(f.sent.isEmpty())
     }
 
     private class Fixture {
         val sent = mutableListOf<String>()
         val errors = mutableListOf<String>()
-        var timeMs = 0L
+        var time = 0L
         val controller = WristMotionController(
-            send = { sent.add(it) }, onError = { errors.add(it) }, nowMs = { timeMs }
+            send = { sent.add(it) }, onError = { errors.add(it) }, nowMs = { time }
         )
     }
 }

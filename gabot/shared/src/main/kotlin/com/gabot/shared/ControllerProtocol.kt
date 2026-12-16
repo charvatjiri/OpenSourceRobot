@@ -23,6 +23,10 @@ object ControllerCommands {
     fun wristHorizontal(position: Int): String = "wrist horizontal $position"
 
     fun wristVertical(position: Int): String = "wrist vertical $position"
+
+    fun wristHorizontalSpeed(speed: Int): String = "wrist horizontal speed $speed"
+
+    fun wristVerticalSpeed(speed: Int): String = "wrist vertical speed $speed"
 }
 
 data class BinaryControlState(val isOn: Boolean = false) {
