@@ -44,6 +44,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
@@ -59,17 +65,29 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val APP_VERSION = "0.1.6"
+private const val APP_VERSION = "0.1.7"
 
 fun main() = application {
     val appState = remember { GabotPcState() }
+    val closeApplication = {
+        appState.destroy()
+        exitApplication()
+    }
     DisposableEffect(Unit) {
         appState.refreshPorts()
         onDispose(appState::destroy)
     }
 
     Window(
-        onCloseRequest = ::exitApplication,
+        onCloseRequest = closeApplication,
+        onPreviewKeyEvent = { event ->
+            if (event.isCtrlPressed && event.key == Key.Q) {
+                if (event.type == KeyEventType.KeyDown) closeApplication()
+                true
+            } else {
+                false
+            }
+        },
         title = "GabotPcClient $APP_VERSION",
         state = WindowState(size = DpSize(1180.dp, 760.dp))
     ) {
@@ -265,7 +283,18 @@ private fun ConsoleView(state: GabotPcState) {
         OutlinedTextField(
             value = state.commandText,
             onValueChange = { state.commandText = it },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+                if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+                    if (event.type == KeyEventType.KeyDown &&
+                        state.connected && state.commandText.isNotBlank()
+                    ) {
+                        state.sendCommand()
+                    }
+                    true
+                } else {
+                    false
+                }
+            },
             label = { Text("Serial command") },
             singleLine = true,
             enabled = state.connected
