@@ -32,10 +32,11 @@ void wdt_init(void)
 #include "OvercurrentProtection.h"
 #include "BatteryMonitor.h"
 #include "RadioControl.h"
+#include "WristController.h"
 
 #define VER_MAJOR 3
 #define VER_MINOR 1
-#define VER_MICRO 4
+#define VER_MICRO 5
 
 //#define CE 9  //UNO
 #define CE 49  //mega
@@ -48,6 +49,7 @@ void wdt_init(void)
 Servo motorF; // ? fingers?
 Servo motorC; // wrist Right-Left Rotate 0-360 angle degree
 Servo motorH; // wrist Up-Down 0-180 angle degree
+WristController GabotWrist(motorC, motorH);
 
 //definition input pins
 byte osc = 23;
@@ -71,9 +73,6 @@ byte RmotLF = 8;    //Right motor LOW Forward
 byte RmotHF = 46;   //Right motor HIGH Forward
 byte motFPWM = 13;  //PWM
 byte buzzer = A9;   //piezo-buzzer without generator
-
-byte motorC_value;  //value of servo C
-byte motorH_value;  //value of servo H
 
 float baterry;           //baterry voltage
 bool BUZ_STATE;
@@ -132,12 +131,12 @@ void setup(void) {
   pinMode(A8, INPUT);   // button
   pinMode(buzzer, OUTPUT);
 
-  motorH_value = 80;
-  motorH.write(motorH_value);
+  GabotWrist.begin();
 
   // initialize the transceiver on the SPI bus
   GabotRadio.Init();
-  GabotSerial.setMotors(motorF, motorC, motorH, &motorC_value, &motorH_value);
+  GabotSerial.setMotorF(motorF);
+  GabotSerial.setWristController(GabotWrist);
   GabotSerial.setShoulderPins(motLE, motHE, motLW, motHW,
                                motLU, motHU, motLD, motHD);
 
@@ -164,7 +163,7 @@ void setup(void) {
 
   GabotRC.Init(GabotRadio, GabotFingers,
                GabotAngle, GabotOvercurrent, GabotBattery,
-               motorC, motorH, &motorC_value, &motorH_value,
+               GabotWrist,
                pins);
 
   // Connect serial wheel commands to RadioControl elements
@@ -185,11 +184,12 @@ void setup(void) {
 void loop(void) {
   wdt_reset();
 
-  if (GabotSerial.Process() == SerialCmd_Success)
-    return;
+  GabotSerial.Process();
+  GabotWrist.update();
   wdt_reset();
 
   GabotRC.Process();
+  GabotWrist.update();
 
   // Buzzer - radio loss beep or low battery beep
   if (GabotRC.IsBuzRequested() || GabotBattery.IsBatteryLow()) {

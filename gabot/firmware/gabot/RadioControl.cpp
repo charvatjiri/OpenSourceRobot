@@ -4,6 +4,7 @@
 #include "AngleSensor.h"
 #include "OvercurrentProtection.h"
 #include "BatteryMonitor.h"
+#include "WristController.h"
 #include <avr/wdt.h>
 
 RadioControl::RadioControl()
@@ -12,10 +13,9 @@ RadioControl::RadioControl()
     , m_angle(nullptr)
     , m_overcurrent(nullptr)
     , m_battery(nullptr)
-    , m_motorC(nullptr)
-    , m_motorH(nullptr)
-    , m_motorC_value(nullptr)
-    , m_motorH_value(nullptr)
+    , m_wrist(nullptr)
+    , m_lastRadioMs(0)
+    , m_haveRadioInput(false)
     , m_citRadio(0)
     , m_radioOK(false)
     , m_radOKCounter(0)
@@ -30,8 +30,6 @@ RadioControl::RadioControl()
     , m_lastDir(0)
     , m_angle_val(0)
     , m_cti(0)
-    , m_timeC(0)
-    , m_timeH(0)
     , m_dirForw(0)
     , m_dirForwH(LOW)
     , m_dirBack(0)
@@ -62,8 +60,7 @@ RadioControl::~RadioControl()
 void RadioControl::Init(Radio& radio, Fingers& fingers,
                          AngleSensor& angle, OvercurrentProtection& overcurrent,
                          BatteryMonitor& battery,
-                         Servo& motorC, Servo& motorH,
-                         byte* motorC_value, byte* motorH_value,
+                         WristController& wrist,
                          const MotorPins& pins)
 {
     m_radio = &radio;
@@ -71,10 +68,7 @@ void RadioControl::Init(Radio& radio, Fingers& fingers,
     m_angle = &angle;
     m_overcurrent = &overcurrent;
     m_battery = &battery;
-    m_motorC = &motorC;
-    m_motorH = &motorH;
-    m_motorC_value = motorC_value;
-    m_motorH_value = motorH_value;
+    m_wrist = &wrist;
     m_pins = pins;
 }
 
@@ -123,6 +117,8 @@ void RadioControl::processRadioData()
     while (m_radio->Available()) {
         wdt_reset();  // needed: loop can iterate many times with queued packets
         m_radio->Read(m_data);
+        m_lastRadioMs = millis();
+        m_haveRadioInput = true;
         if ((m_data[0] == 0x55) && (m_data[1] == 0x55)) {
             m_radOKCounter++;
             m_radioOK = 1;
@@ -213,34 +209,16 @@ void RadioControl::processPhotodiodes()
 
 void RadioControl::processWristServos()
 {
-    // Wrist servo C (Right-Left Rotate)
-    if (m_EL[WRIST_SERVO_C_RL] == HIGH) {
-        m_EL[WRIST_SERVO_C_RL] = 0;
-    }
-    if (millis() > m_timeC) {
-        m_timeC = millis() + (138 - abs(m_element[WRIST_SERVO_C_RL]));
-        if ((m_element[WRIST_SERVO_C_RL] > 0) && (*m_motorC_value < 166)) {
-            (*m_motorC_value)++;
-        }
-        if ((m_element[WRIST_SERVO_C_RL] < 0) && (*m_motorC_value > 0)) {
-            (*m_motorC_value)--;
-        }
-        m_motorC->write(*m_motorC_value);
-    }
-
-    // Wrist servo H (Up-Down)
-    if (m_EL[WRIST_SERVO_H_UD] == HIGH) {
-        m_EL[WRIST_SERVO_H_UD] = 0;
-    }
-    if (millis() > m_timeH) {
-        m_timeH = millis() + (138 - abs(m_element[WRIST_SERVO_H_UD]));
-        if ((m_element[WRIST_SERVO_H_UD] > 0) && (*m_motorH_value < 166)) {
-            (*m_motorH_value)++;
-        }
-        if ((m_element[WRIST_SERVO_H_UD] < 0) && (*m_motorH_value > 0)) {
-            (*m_motorH_value)--;
-        }
-        m_motorH->write(*m_motorH_value);
+    if (!m_wrist) return;
+    bool fresh = m_haveRadioInput && millis() - m_lastRadioMs < WristMotion::WATCHDOG_MS;
+    for (int axis = 0; axis < 2; ++axis) {
+        int value = fresh ? (int)(int8_t)m_element[axis] : 0;
+        int magnitude = abs(value);
+        if (magnitude > 127) magnitude = 127;
+        // Retain the radio's variable-rate feel, capped at the serial speed limit.
+        int speed = value == 0 ? 0 : min(WristMotion::MAX_SPEED, 1000 / (138 - magnitude));
+        m_wrist->radioSpeed(axis == WRIST_SERVO_C_RL, value < 0 ? -speed : speed);
+        m_EL[axis] = false;
     }
 }
 

@@ -14,6 +14,7 @@ GABOT is a mobile robot with a shoulder arm, wrist servos, and finger gripper, c
 | `Radio`                | NRF24L01 radio communication (channel 120, 1 Mbps)    |
 | `Fingers`              | H-bridge finger gripper with overcurrent & timeout    |
 | `SerialCommand`        | Serial line command parser                            |
+| `WristController` / `WristMotion` | Shared servo output, interpolation and wrist watchdog |
 | `AngleSensor`          | AS5600 magnetic encoder for shoulder angle limits     |
 | `OvercurrentProtection`| Current monitoring for L, R, UD, WE motors (0.5 A)   |
 | `BatteryMonitor`       | Battery voltage check (low < 10 V)                    |
@@ -50,7 +51,23 @@ Elements 7, 8, 9 are received but currently unused.
 
 ### Wrist Servo Behavior
 
-Wrist servos (C and H) move incrementally — the joystick value controls the **speed** of movement (higher deflection = faster), not the position directly. Servo range is 0–166 degrees.
+Wrist servos (C and H) use one shared motion controller for radio and serial.
+Speed mode updates fractional positions every 20 ms, ramps velocity at 120 degrees/s²,
+and writes microsecond pulses. Speed 0 stops position changes immediately.
+Horizontal speed-mode limits are 10–150 degrees; vertical limits are 50–150 degrees.
+The serial speed limit is ±60 degrees/s. Radio input is mapped to the same controller.
+
+Refresh speed commands every 100 ms. Without a refresh for 300 ms, movement stops.
+Serial owns each axis for 300 ms after its last valid command, including a stop;
+fresh radio input can take over after this lease expires. Old radio stick values
+are ignored when radio packets stop arriving. A stalled firmware loop never
+replays accumulated movement.
+
+`WristServoCalibration` in `WristController.h` defines pulse endpoints, initial
+position and speed-mode limits for each axis. Defaults preserve the Arduino
+Servo library's 544–2400 µs mapping; physical endpoints still require measurement.
+Both axes start at 80 degrees. Legacy position commands remain immediate and
+retain the 0–180 protocol range; they also cancel velocity mode on that axis.
 
 ### Drive Mixing
 
@@ -64,12 +81,14 @@ Connect at **115200 baud**, commands are terminated by `\n` or `\r`.
 
 | Command                        | Description                              | Response          |
 |--------------------------------|------------------------------------------|-------------------|
-| `get version` / `version`      | Returns firmware version                 | `3.1.4`           |
+| `get version` / `version`      | Returns firmware version                 | `3.1.5`           |
 | `grab <0-255>`                 | Activate finger grab (0 = ON)            | `OK grab <value>` |
 | `release <0-255>`              | Activate finger release (0 = ON)         | `OK release <value>` |
 | `motor f <position>`           | Set finger servo F position (degrees)    | `OK motor <pos>`  |
 | `wrist horizontal <position>`  | Set wrist rotate servo C position (degrees)  | `OK motor <pos>`  |
 | `wrist vertical <position>`    | Set wrist tilt servo H position (degrees)    | `OK motor <pos>`  |
+| `wrist horizontal speed <-60..60>` | Wrist rotate speed in degrees/s; 0 stops | `OK wrist horizontal speed <value>` |
+| `wrist vertical speed <-60..60>` | Wrist tilt speed in degrees/s; 0 stops | `OK wrist vertical speed <value>` |
 | `shoulder horizontal <-255…255>` | Drive shoulder East (+) / West (-) by speed | `OK shoulder horizontal <speed>` |
 | `shoulder vertical <-255…255>`   | Drive shoulder Up (+) / Down (-) by speed   | `OK shoulder vertical <speed>`   |
 
@@ -102,6 +121,23 @@ shoulder vertical 0
 3. Radio, angle sensor, overcurrent, battery, and finger modules initialized.
 4. Battery voltage measured — long beep if below 10 V, short beep otherwise.
 5. Serial prints `ready` and the measured battery voltage.
+
+## Motion Tests
+
+Run the native timing/limits/watchdog tests from the repository root:
+
+```bash
+bash tests/firmware_native/run_tests.sh
+```
+
+These compile the actual `WristMotion` core with a host C++ compiler, without
+Arduino hardware. USB integration tests in `tests/firmware/test_wrist_speed.py`
+exercise both directions on one servo at a time and always send speed 0.
+They require firmware 3.1.5 and move real hardware; the native tests do not.
+
+For deployment, flash firmware 3.1.5 first, then use GabotPcClient 0.1.9 and
+GabotApp 0.8.11. The Android app's stop/fail-stop sequences include both wrist
+velocity stop commands. No firmware upload is performed by the test scripts.
 
 ## Hardware
 

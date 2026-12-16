@@ -1,15 +1,13 @@
 #include "SerialCommand.h"
 #include "Fingers.h"
+#include "WristController.h"
 #include <limits.h>
 #include <stdlib.h>
 
 SerialCommand::SerialCommand(Fingers& fingers, int verMajor, int verMinor, int verMicro)
     : m_fingers(fingers)
+    , m_wrist(nullptr)
     , m_motorF(nullptr)
-    , m_motorC(nullptr)
-    , m_motorH(nullptr)
-    , m_motorC_value(nullptr)
-    , m_motorH_value(nullptr)
     , m_motLE(0), m_motHE(0), m_motLW(0), m_motHW(0)
     , m_motLU(0), m_motHU(0), m_motLD(0), m_motHD(0)
     , m_elementRL(nullptr)
@@ -25,15 +23,6 @@ SerialCommand::SerialCommand(Fingers& fingers, int verMajor, int verMinor, int v
 
 SerialCommand::~SerialCommand()
 {
-}
-
-void SerialCommand::setMotors(Servo& f, Servo& c, Servo& h, byte* valueC, byte* valueH)
-{   
-    m_motorF = &f;
-    m_motorC = &c;
-    m_motorH = &h;
-    m_motorC_value = valueC;
-    m_motorH_value = valueH;
 }
 
 void SerialCommand::setShoulderPins(byte lE, byte hE, byte lW, byte hW,
@@ -103,20 +92,10 @@ int SerialCommand::processCommand(String cmd)
         returnVal = cmdRelease(cmd.substring(8));
     }
     else if (normalized.startsWith("wrist horizontal ")) {
-        int position;
-        if (!m_motorC || !parseInteger(cmd.substring(17), position)) {
-            Serial.println(F("ERR: invalid wrist horizontal value"));
-            return SerialCmd_Error;
-        }
-        returnVal = cmdMotorPos(*m_motorC, m_motorC_value, position);
+        returnVal = cmdWrist(cmd.substring(17), true);
     }
     else if (normalized.startsWith("wrist vertical ")) {
-        int position;
-        if (!m_motorH || !parseInteger(cmd.substring(15), position)) {
-            Serial.println(F("ERR: invalid wrist vertical value"));
-            return SerialCmd_Error;
-        }
-        returnVal = cmdMotorPos(*m_motorH, m_motorH_value, position);
+        returnVal = cmdWrist(cmd.substring(15), false);
     }
     else if (normalized.startsWith("motor f ")) {
         int position;
@@ -124,7 +103,7 @@ int SerialCommand::processCommand(String cmd)
             Serial.println(F("ERR: invalid motor f value"));
             return SerialCmd_Error;
         }
-        returnVal = cmdMotorPos(*m_motorF, nullptr, position);
+        returnVal = cmdMotorPos(*m_motorF, position);
     }
     else if (normalized.startsWith("shoulder horizontal ")) {
         returnVal = cmdShoulderHorizontal(cmd.substring(20));
@@ -193,16 +172,43 @@ int SerialCommand::cmdRelease(String args)
     }
 }
 
-int SerialCommand::cmdMotorPos(Servo& motor, byte* valuePtr, int position)
+int SerialCommand::cmdWrist(String args, bool horizontal)
+{
+    args.trim();
+    String normalized = args;
+    normalized.toLowerCase();
+    bool speedMode = normalized.startsWith("speed ");
+    int value;
+    if (!m_wrist || !parseInteger(speedMode ? args.substring(6) : args, value)) {
+        Serial.println(F("ERR: invalid wrist value"));
+        return SerialCmd_Error;
+    }
+    if (speedMode) {
+        if (value < -WristMotion::MAX_SPEED || value > WristMotion::MAX_SPEED) {
+            Serial.println(F("ERR: wrist speed out of range (-60..60)"));
+            return SerialCmd_Error;
+        }
+        m_wrist->serialSpeed(horizontal, value);
+        Serial.print(horizontal ? F("OK wrist horizontal speed ") : F("OK wrist vertical speed "));
+    } else {
+        if (value < 0 || value > 180) {
+            Serial.println(F("ERR: motor position out of range (0..180)"));
+            return SerialCmd_Error;
+        }
+        m_wrist->serialPosition(horizontal, value);
+        Serial.print(F("OK motor "));
+    }
+    Serial.println(value);
+    return SerialCmd_Success;
+}
+
+int SerialCommand::cmdMotorPos(Servo& motor, int position)
 {
     if (position < 0 || position > 180) {
         Serial.println(F("ERR: motor position out of range (0..180)"));
         return SerialCmd_Error;
     }
     motor.write(position);
-    if (valuePtr != nullptr) {
-        *valuePtr = (byte)position;
-    }
     Serial.print("OK motor ");
     Serial.println(position);
     return SerialCmd_Success;

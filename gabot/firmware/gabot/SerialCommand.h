@@ -6,6 +6,7 @@
 
 class Fingers;
 class Servo;
+class WristController;
 
 typedef enum {
     SerialCmd_None = 0,
@@ -21,10 +22,11 @@ public:
     SerialCommand(Fingers& fingers, int verMajor, int verMinor, int verMicro);
     ~SerialCommand();
 
-    void setMotors(Servo& f, Servo& c, Servo& h, byte* valueC, byte* valueH);
+    void setMotorF(Servo& f) { m_motorF = &f; }
     void setShoulderPins(byte lE, byte hE, byte lW, byte hW,
                          byte lU, byte hU, byte lD, byte hD);
     void setWheelElements(char* elementRL, char* elementFB);
+    void setWristController(WristController& wrist) { m_wrist = &wrist; }
 
     int Process();
 
@@ -34,7 +36,8 @@ private:
     int cmdGetVersion();
     int cmdGrab(String args);
     int cmdRelease(String args);
-    int cmdMotorPos(Servo& motor, byte* valuePtr, int position);
+    int cmdMotorPos(Servo& motor, int position);
+    int cmdWrist(String args, bool horizontal);
     int cmdShoulderHorizontal(String args);
     int cmdShoulderVertical(String args);
     int cmdWheelsRL(String args);
@@ -42,11 +45,8 @@ private:
     bool parseInteger(const String& args, int& value);
 
     Fingers& m_fingers;
+    WristController* m_wrist;
     Servo* m_motorF;
-    Servo* m_motorC;
-    Servo* m_motorH;
-    byte* m_motorC_value;
-    byte* m_motorH_value;
 
     byte m_motLE, m_motHE, m_motLW, m_motHW;
     byte m_motLU, m_motHU, m_motLD, m_motHD;

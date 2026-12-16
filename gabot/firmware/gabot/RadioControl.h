@@ -19,6 +19,7 @@ class Fingers;
 class AngleSensor;
 class OvercurrentProtection;
 class BatteryMonitor;
+class WristController;
 
 struct MotorPins {
     byte LmotLF, LmotHF, LmotLB, LmotHB;
@@ -39,8 +40,7 @@ public:
     void Init(Radio& radio, Fingers& fingers,
               AngleSensor& angle, OvercurrentProtection& overcurrent,
               BatteryMonitor& battery,
-              Servo& motorC, Servo& motorH,
-              byte* motorC_value, byte* motorH_value,
+              WristController& wrist,
               const MotorPins& pins);
 
     void Process();
@@ -63,10 +63,9 @@ private:
     AngleSensor* m_angle;
     OvercurrentProtection* m_overcurrent;
     BatteryMonitor* m_battery;
-    Servo* m_motorC;
-    Servo* m_motorH;
-    byte* m_motorC_value;
-    byte* m_motorH_value;
+    WristController* m_wrist;
+    unsigned long m_lastRadioMs;
+    bool m_haveRadioInput;
 
     MotorPins m_pins;
 
@@ -90,10 +89,6 @@ private:
     int m_lastDir;
     int m_angle_val;
     byte m_cti;
-
-    // Wrist servo timing
-    unsigned long m_timeC;
-    unsigned long m_timeH;
 
     // Shoulder/wheel state
     byte m_dirForw;
