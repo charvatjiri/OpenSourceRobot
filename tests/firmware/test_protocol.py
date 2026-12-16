@@ -9,10 +9,10 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 @pytest.mark.parametrize(
     ("command", "expected"),
     [
-        ("get version", "3.1.4"),
-        ("GET VERSION", "3.1.4"),
-        ("version", "3.1.4"),
-        ("GeT VeRsIoN", "3.1.4"),
+        ("get version", "3.1.5"),
+        ("GET VERSION", "3.1.5"),
+        ("version", "3.1.5"),
+        ("GeT VeRsIoN", "3.1.5"),
     ],
     ids=[
         "version-lowercase",
@@ -68,5 +68,5 @@ def test_command_too_long_and_parser_recovers(serial_session) -> None:
             "version",
             predicate=lambda line: bool(VERSION_RE.fullmatch(line)),
         )
-        == "3.1.4"
+        == "3.1.5"
     )

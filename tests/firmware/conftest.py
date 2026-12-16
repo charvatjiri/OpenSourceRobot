@@ -31,6 +31,7 @@ TEST_FILE_ORDER = {
     "test_protocol.py": 0,
     "test_gripper.py": 1,
     "test_wrist.py": 2,
+    "test_wrist_speed.py": 2,
     "test_shoulder.py": 3,
     "test_wheels.py": 4,
 }
