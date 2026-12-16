@@ -11,7 +11,8 @@ current_channel=""
 cleanup() {
     rfcomm release "$RFCOMM_DEVICE" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 0' INT TERM
 
 # Remove a stale one-shot binding before waiting for the Android SDP service.
 rfcomm release "$RFCOMM_DEVICE" 2>/dev/null || true
@@ -29,6 +30,7 @@ while true; do
     if [[ -z "$channel" ]]; then
         if [[ -n "$current_channel" ]]; then
             echo "GabotAppServer disappeared; waiting for SDP service"
+            rfcomm release "$RFCOMM_DEVICE" 2>/dev/null || true
             current_channel=""
         fi
         sleep "$POLL_INTERVAL_SECONDS"
@@ -37,9 +39,13 @@ while true; do
 
     if [[ "$channel" != "$current_channel" || ! -e "/dev/$RFCOMM_DEVICE" ]]; then
         rfcomm release "$RFCOMM_DEVICE" 2>/dev/null || true
-        rfcomm bind "$RFCOMM_DEVICE" "$GABOT_MAC" "$channel"
-        current_channel="$channel"
-        echo "Created /dev/$RFCOMM_DEVICE using RFCOMM channel $channel"
+        if rfcomm bind "$RFCOMM_DEVICE" "$GABOT_MAC" "$channel"; then
+            current_channel="$channel"
+            echo "Created /dev/$RFCOMM_DEVICE using RFCOMM channel $channel"
+        else
+            current_channel=""
+            echo "Failed to bind /dev/$RFCOMM_DEVICE using RFCOMM channel $channel" >&2
+        fi
     fi
 
     sleep "$POLL_INTERVAL_SECONDS"
