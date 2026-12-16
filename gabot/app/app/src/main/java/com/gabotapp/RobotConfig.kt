@@ -64,7 +64,9 @@ data class RobotConfig(
             "shoulder horizontal 0",
             "shoulder vertical 0",
             "wheels fb 0",
-            "wheels rl 0"
+            "wheels rl 0",
+            "wrist horizontal speed 0",
+            "wrist vertical speed 0"
         )
     }
 }

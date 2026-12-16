@@ -80,7 +80,7 @@ class HighLevelControllerTest {
 
         assertEquals(SerialCommandExecutor.STOP_COMMANDS, fixture.sent)
         assertEquals("INFO hl started stop", fixture.responses.first())
-        assertTrue(fixture.responses.contains("INFO hl step 1/6 shoulder_horizontal_0"))
+        assertTrue(fixture.responses.contains("INFO hl step 1/8 shoulder_horizontal_0"))
         assertEquals("OK hl stop", fixture.responses.last())
         assertFalse(fixture.controller.isActive)
         assertEquals(HighLevelController.State.COMPLETED, fixture.controller.state)

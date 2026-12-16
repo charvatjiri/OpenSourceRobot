@@ -6,7 +6,7 @@ plugins {
 
 val majorVer = 0
 val minorVer = 8
-val microVer = 10
+val microVer = 11
 
 android {
     namespace = "com.gabotapp"

@@ -33,7 +33,7 @@ Send each command separately and wait for its terminal response:
     Expect INFO status with live serial, Bluetooth, camera, vision and plan fields.
 
     hl:{"action":"stop"}
-    Expect all six serial stop commands and OK hl stop.
+    Expect all eight serial stop commands (including wrist speed 0) and OK hl stop.
 
     hl:{"action":"look","direction":"left"}
     hl:{"action":"look","direction":"right"}

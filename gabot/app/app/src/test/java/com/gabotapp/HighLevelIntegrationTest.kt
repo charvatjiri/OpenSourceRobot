@@ -52,7 +52,8 @@ class HighLevelIntegrationTest {
 
         assertEquals(HighLevelController.State.FAILED, robot.controller.state)
         assertEquals("ERR hl object_not_found_after_2_attempts", robot.responses.last())
-        assertEquals(robot.config.failStopCommands, robot.serial.commands.takeLast(4))
+        assertEquals(robot.config.failStopCommands,
+            robot.serial.commands.takeLast(robot.config.failStopCommands.size))
         val count = robot.serial.commands.size
         robot.scheduler.advanceBy(10_000L)
         assertEquals(count, robot.serial.commands.size)

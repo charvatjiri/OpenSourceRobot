@@ -194,7 +194,9 @@ class SerialCommandExecutor(
             "wheels fb 0",
             "wheels rl 0",
             "grab 1",
-            "release 1"
+            "release 1",
+            "wrist horizontal speed 0",
+            "wrist vertical speed 0"
         )
     }
 }
