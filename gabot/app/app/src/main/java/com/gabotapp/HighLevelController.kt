@@ -151,6 +151,8 @@ class HighLevelController(
         }
 
         val state = currentState()
+        onLog("High-level planning snapshot: " +
+            responseFormatter.status(state, label(command)))
         when (val result = planner.plan(command, state)) {
             is PlanningResult.Error -> fail(result.message, failStopAlreadySent = false)
             is PlanningResult.Complete -> complete(result.message)

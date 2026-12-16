@@ -22,6 +22,10 @@ class HighLevelCommandParserTest {
             success("hl:{\"action\":\"look\",\"direction\":\"left\"}")
         )
         assertEquals(
+            HighLevelCommand.Look(HighLevelCommand.Direction.RIGHT),
+            success("hl:{\"action\":\"look\",\"direction\":\"right\"}")
+        )
+        assertEquals(
             HighLevelCommand.Look(HighLevelCommand.Direction.CENTER),
             success("hl:{\"action\":\"look\",\"direction\":\"center\"}")
         )

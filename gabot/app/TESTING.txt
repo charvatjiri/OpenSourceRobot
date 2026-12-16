@@ -1,0 +1,58 @@
+GabotApp high-level protocol verification (Phase 13)
+
+Automated tests
+Run from the repository root:
+    cd gabot/app && ./gradlew test
+
+Run only the hardware-independent JVM integration scenarios:
+    ./gradlew :app:testDebugUnitTest --tests com.gabotapp.HighLevelIntegrationTest
+
+Reports: app/build/reports/tests/testDebugUnitTest/index.html
+The integration suite uses fake SerialInterface and VisionModule implementations
+and a virtual scheduler. No phone, Bluetooth adapter, Arduino or sleeps are needed.
+It covers command parsing, planner/controller/executor flows, serial command
+sequences, Bluetooth response strings, camera changes, cancellation and timeout.
+It does not exercise Android lifecycle, real Bluetooth sockets or USB drivers.
+
+Manual robot verification
+Use a clear working area. Keep stop immediately accessible. Verify USB serial
+connection and camera permission in GabotApp, then connect a Bluetooth client.
+Use a red target for apple_red, blue for cube_blue, or green for marker_green.
+Color profiles identify colors, not semantic object types.
+
+Capture Android logs in a separate terminal before testing:
+    adb logcat -v threadtime GabotApp:D GabotApp-BT:D '*:S' > gabot-phase13-android.log
+
+GabotPcClient also records its TX/RX in gabot-pc-client.log (or /var/log for a
+system installation). Keep both logs with the APK version and RobotConfig values.
+Android logs include BT RX/TX, serial RX/TX, planner decisions and the vision
+snapshot used at each planning iteration. Compare timestamps across both logs.
+
+Send each command separately and wait for its terminal response:
+    hl:{"action":"status"}
+    Expect INFO status with live serial, Bluetooth, camera, vision and plan fields.
+
+    hl:{"action":"stop"}
+    Expect all six serial stop commands and OK hl stop.
+
+    hl:{"action":"look","direction":"left"}
+    hl:{"action":"look","direction":"right"}
+    Expect a short shoulder pulse followed by shoulder horizontal 0 and OK hl.
+
+    hl:{"action":"goto","target":"visible_object"}
+    Expect bounded search/centering, then one short approach followed by a stop.
+
+    hl:{"action":"collect","object":"apple_red"}
+    Expect SEARCH_OBJECT, CENTER_OBJECT, APPROACH_OBJECT, VERIFY_OBJECT,
+    GRAB_OBJECT and DONE, followed by OK hl collect_apple_red.
+    Repeat with the object initially left/right, absent, and removed after approach.
+    Absent/lost targets must not trigger grab; search must eventually fail-stop.
+
+While collect is active, test hl:status, hl:pause, hl:resume, hl:cancel and hl:stop.
+Status must not interrupt motion. Pause/cancel must stop queued work. Resume must
+reevaluate the current image. Stop must interrupt pending work and run safe stop.
+Disconnect Bluetooth during a bounded movement: expect fail-stop and no later
+queued movement. Disconnect USB: expect cancellation and no continued execution.
+
+Record actual behavior and terminal responses. Hardware checks must be performed
+on the robot; passing JVM tests alone does not establish hardware safety.
