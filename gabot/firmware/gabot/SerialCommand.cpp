@@ -98,8 +98,12 @@ int SerialCommand::processCommand(String cmd)
         returnVal = cmdWrist(cmd.substring(15), false);
     }
     else if (normalized.startsWith("motor f ")) {
+        if (!m_motorF) {
+            Serial.println(F("ERR: motor f disabled"));
+            return SerialCmd_Error;
+        }
         int position;
-        if (!m_motorF || !parseInteger(cmd.substring(8), position)) {
+        if (!parseInteger(cmd.substring(8), position)) {
             Serial.println(F("ERR: invalid motor f value"));
             return SerialCmd_Error;
         }

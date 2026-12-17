@@ -36,7 +36,7 @@ void wdt_init(void)
 
 #define VER_MAJOR 3
 #define VER_MINOR 1
-#define VER_MICRO 5
+#define VER_MICRO 6
 
 //#define CE 9  //UNO
 #define CE 49  //mega
@@ -46,7 +46,6 @@ void wdt_init(void)
 //MISO = 12 mega50
 //SCK = 13 mega52
 //VCC = 3,3V!
-Servo motorF; // ? fingers?
 Servo motorC; // wrist Right-Left Rotate 0-360 angle degree
 Servo motorH; // wrist Up-Down 0-180 angle degree
 WristController GabotWrist(motorC, motorH);
@@ -109,7 +108,7 @@ void setup(void) {
 
   motorC.attach(11);
   motorH.attach(10);
-  motorF.attach(9);
+  // D9 belongs exclusively to the right wheel driver; auxiliary servo F is disabled.
   pinMode(osc, OUTPUT);
   pinMode(RmotHB, OUTPUT);
   digitalWrite(RmotHB, LOW);
@@ -135,7 +134,6 @@ void setup(void) {
 
   // initialize the transceiver on the SPI bus
   GabotRadio.Init();
-  GabotSerial.setMotorF(motorF);
   GabotSerial.setWristController(GabotWrist);
   GabotSerial.setShoulderPins(motLE, motHE, motLW, motHW,
                                motLU, motHU, motLD, motHD);

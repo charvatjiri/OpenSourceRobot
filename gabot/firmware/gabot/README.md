@@ -81,10 +81,10 @@ Connect at **115200 baud**, commands are terminated by `\n` or `\r`.
 
 | Command                        | Description                              | Response          |
 |--------------------------------|------------------------------------------|-------------------|
-| `get version` / `version`      | Returns firmware version                 | `3.1.5`           |
+| `get version` / `version`      | Returns firmware version                 | `3.1.6`           |
 | `grab <0-255>`                 | Activate finger grab (0 = ON)            | `OK grab <value>` |
 | `release <0-255>`              | Activate finger release (0 = ON)         | `OK release <value>` |
-| `motor f <position>`           | Set finger servo F position (degrees)    | `OK motor <pos>`  |
+| `motor f <position>`           | Disabled: D9 is reserved for the right wheel | `ERR: motor f disabled` |
 | `wrist horizontal <position>`  | Set wrist rotate servo C position (degrees)  | `OK motor <pos>`  |
 | `wrist vertical <position>`    | Set wrist tilt servo H position (degrees)    | `OK motor <pos>`  |
 | `wrist horizontal speed <-60..60>` | Wrist rotate speed in degrees/s; 0 stops | `OK wrist horizontal speed <value>` |
@@ -117,7 +117,7 @@ shoulder vertical 0
 ## Startup Sequence
 
 1. Serial prints `RESET`.
-2. All motor pins set LOW, servos attached (pins 9, 10, 11), wrist H set to 80°.
+2. All motor pins set LOW, wrist servos attached (pins 10, 11), both wrists set to 80°.
 3. Radio, angle sensor, overcurrent, battery, and finger modules initialized.
 4. Battery voltage measured — long beep if below 10 V, short beep otherwise.
 5. Serial prints `ready` and the measured battery voltage.
