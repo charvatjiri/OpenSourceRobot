@@ -4,62 +4,100 @@ import com.gabot.shared.ControllerCommands
 
 internal enum class WristAxis { HORIZONTAL, VERTICAL }
 
-// All calls run on the UI thread. The firmware integrates position locally.
+// UI press starts a session; repeat callbacks can only keep that session alive.
 internal class WristMotionController(
     private val send: (String) -> Boolean,
     private val onError: (String) -> Unit,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
 ) {
-    private val speeds = mutableMapOf<WristAxis, Int>()
-    private val lastSent = mutableMapOf<WristAxis, Long>()
-    private var blocked = false
+    private data class Run(val id: Int, val direction: Int, var lastSent: Long)
+    private val runs = mutableMapOf<WristAxis, Run>()
+    private val sequence = mutableMapOf<WristAxis, Int>()
+    private var ready = false
+    private var modePending = false
+    val isReady: Boolean get() = ready
+
+    fun press(axis: WristAxis, delta: Int) {
+        val direction = delta.coerceIn(-1, 1)
+        if (direction == 0) return
+        if (!ready) {
+            onError("Wrist serial mode is not ready; firmware 3.1.6 or later is required")
+            return
+        }
+        val id = ((sequence[axis] ?: 0) % 32767) + 1
+        sequence[axis] = id
+        val run = Run(id, direction, nowMs())
+        runs[axis] = run
+        val command = when (axis) {
+            WristAxis.HORIZONTAL -> ControllerCommands.wristHorizontalStart(id, direction * SPEED_DEGREES_PER_SECOND)
+            WristAxis.VERTICAL -> ControllerCommands.wristVerticalStart(id, direction * SPEED_DEGREES_PER_SECOND)
+        }
+        if (!send(command)) stopAll()
+    }
 
     fun step(axis: WristAxis, delta: Int) {
-        if (blocked) return
-        val speed = delta.coerceIn(-1, 1) * SPEED_DEGREES_PER_SECOND
-        if (speed == 0) return
+        val run = runs[axis] ?: return
+        if (!ready || run.direction != delta.coerceIn(-1, 1)) return
         val now = nowMs()
-        if (speeds[axis] == speed && now - (lastSent[axis] ?: now) < HEARTBEAT_MS) return
-        speeds[axis] = speed
-        lastSent[axis] = now
-        if (!send(command(axis, speed))) {
-            blocked = true
-            stopAll()
+        if (now - run.lastSent < HEARTBEAT_MS) return
+        run.lastSent = now
+        val command = when (axis) {
+            WristAxis.HORIZONTAL -> ControllerCommands.wristHorizontalKeepalive(run.id)
+            WristAxis.VERTICAL -> ControllerCommands.wristVerticalKeepalive(run.id)
         }
+        if (!send(command)) stopAll()
     }
 
     fun release(axis: WristAxis, delta: Int) {
-        // An older button release must not stop a newer, opposite-direction press.
-        if (speeds[axis] != delta.coerceIn(-1, 1) * SPEED_DEGREES_PER_SECOND) return
-        speeds.remove(axis)
-        lastSent.remove(axis)
-        send(command(axis, 0))
+        val run = runs[axis] ?: return
+        if (run.direction != delta.coerceIn(-1, 1)) return
+        runs.remove(axis)
+        val command = when (axis) {
+            WristAxis.HORIZONTAL -> ControllerCommands.wristHorizontalStop(run.id)
+            WristAxis.VERTICAL -> ControllerCommands.wristVerticalStop(run.id)
+        }
+        send(command)
     }
 
     fun stopAll() {
-        val active = speeds.keys.toList()
-        speeds.clear()
-        lastSent.clear()
-        active.forEach { send(command(it, 0)) }
-    }
-
-    fun onLine(line: String) {
-        if (line.startsWith("ERR", ignoreCase = true) && speeds.isNotEmpty()) {
-            blocked = true
-            stopAll()
-            onError("Wrist movement rejected; reconnect before retrying: $line")
+        val active = runs.keys.toList()
+        runs.clear()
+        active.forEach { axis ->
+            send(when (axis) {
+                WristAxis.HORIZONTAL -> ControllerCommands.wristHorizontalSpeed(0)
+                WristAxis.VERTICAL -> ControllerCommands.wristVerticalSpeed(0)
+            })
         }
     }
 
-    fun onConnectionChanged() {
-        speeds.clear()
-        lastSent.clear()
-        blocked = false
+    fun onLine(line: String) {
+        if (line == "OK wrist mode serial" || line == "OK wrist mode radio") {
+            runs.clear()
+            sequence.clear()
+            modePending = false
+            ready = line == "OK wrist mode serial"
+        } else if (line.startsWith("ERR", ignoreCase = true)) {
+            if (modePending) {
+                modePending = false
+                ready = false
+                onError("Cannot select wrist serial mode; check USB and firmware 3.1.6+: $line")
+            } else if (runs.isNotEmpty()) {
+                stopAll()
+                onError("Wrist stopped; release and press again to start a new session: $line")
+            }
+        }
+        // ACKs and status snapshots never start movement or renew a failed session.
     }
 
-    private fun command(axis: WristAxis, speed: Int) = when (axis) {
-        WristAxis.HORIZONTAL -> ControllerCommands.wristHorizontalSpeed(speed)
-        WristAxis.VERTICAL -> ControllerCommands.wristVerticalSpeed(speed)
+    fun onConnectionChanged(connected: Boolean) {
+        runs.clear()
+        sequence.clear()
+        ready = false
+        modePending = connected
+        if (connected && !send(ControllerCommands.WRIST_MODE_SERIAL)) {
+            modePending = false
+            onError("Failed to select wrist serial mode")
+        }
     }
 
     companion object {

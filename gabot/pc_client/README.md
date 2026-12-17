@@ -55,13 +55,24 @@ If the system log is not writable, the application reports a warning and falls b
 
 ## Wrist Velocity Control
 
-The wrist buttons require GABOT firmware 3.1.5 or later. Holding a button sends
-±20 degrees/s, refreshed every 100 ms. Releasing it sends speed 0 immediately.
-The firmware generates smooth motion locally and stops after 300 ms without a
-refresh. Changing tabs/layout, losing window focus, disconnecting, or closing the
-application cancels the hold. There is no queue of degree-by-degree positions.
-Older firmware rejects velocity commands; the client then stops and blocks wrist
-controls until reconnection. Install the matching firmware before using this mode.
+The wrist buttons require GABOT firmware 3.1.6 or later. On connection the client
+selects `wrist mode serial` and waits for its acknowledgement before enabling the
+wrist buttons. A physical press starts a new session at ±20 degrees/s. While held,
+the client sends that session's keepalive every 100 ms. Releasing sends its STOP.
+Repeating callbacks and late ACKs cannot start or restart a session.
+
+The firmware generates bounded motion locally, stops after 300 ms without a
+keepalive, and latches a timing fault if the moving-axis loop gap exceeds 60 ms.
+After a rejected heartbeat, release and press again to recover with a new session
+ID. Serial timeouts never transfer control to radio. Changing tabs/layout, losing
+window focus, disconnecting, or closing the application sends emergency stops.
+Older firmware leaves the wrist controls disabled; install the matching firmware
+before use. Other controls remain available while wrist mode is not ready.
+
+The Console's `Wrist diagnostics` button sends `get wrist status`. Its response
+includes commanded positions/pulse widths, source, active sessions, timing and
+watchdog fault counters, maximum update gaps and last-command ages. These are
+software diagnostics, not measurements of servo shaft position or supply voltage.
 
 ## Linux RFCOMM Service Setup
 

@@ -27,6 +27,15 @@ object ControllerCommands {
     fun wristHorizontalSpeed(speed: Int): String = "wrist horizontal speed $speed"
 
     fun wristVerticalSpeed(speed: Int): String = "wrist vertical speed $speed"
+
+    const val WRIST_MODE_SERIAL = "wrist mode serial"
+    const val WRIST_STATUS = "get wrist status"
+    fun wristHorizontalStart(id: Int, speed: Int) = "wrist horizontal start $id $speed"
+    fun wristVerticalStart(id: Int, speed: Int) = "wrist vertical start $id $speed"
+    fun wristHorizontalKeepalive(id: Int) = "wrist horizontal keepalive $id"
+    fun wristVerticalKeepalive(id: Int) = "wrist vertical keepalive $id"
+    fun wristHorizontalStop(id: Int) = "wrist horizontal stop $id"
+    fun wristVerticalStop(id: Int) = "wrist vertical stop $id"
 }
 
 data class BinaryControlState(val isOn: Boolean = false) {
