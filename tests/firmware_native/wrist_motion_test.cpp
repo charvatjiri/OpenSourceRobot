@@ -89,15 +89,25 @@ int main() {
         motion.update(341);
         motion.radioSpeed(-20, 361);
         motion.update(361);
+        assert(motion.velocity() == 0 && motion.source() == WristMotion::SERIAL_CONTROL);
+        motion.selectSource(WristMotion::RADIO_CONTROL, 400);
+        assert(!motion.radioSpeed(-20, 400));
+        assert(motion.radioSpeed(0, 400));
+        assert(motion.radioSpeed(-20, 401));
+        motion.update(421);
         assert(motion.velocity() < 0);
+        assert(!motion.serialSpeed(20, 422));
     }
     {
         WristMotion motion(80, 10, 150);
+        motion.selectSource(WristMotion::RADIO_CONTROL, 0);
+        motion.radioSpeed(0, 0);
         motion.radioSpeed(20, 0);
         motion.update(20);
         motion.update(300);
         assert(motion.velocity() == 0);
-        motion.serialPosition(120, 310);
+        motion.selectSource(WristMotion::SERIAL_CONTROL, 310);
+        assert(motion.serialPosition(120, 310));
         motion.update(330);
         assert(motion.position() == 120);
         motion.serialSpeed(-20, 340);
@@ -114,6 +124,66 @@ int main() {
         assert(motion.velocity() == 0);
     }
     {
+        // Regression: a 200 ms delay previously produced a single 4-degree jump.
+        WristMotion motion(80, 10, 150);
+        assert(motion.startSerial(10, 20, 0));
+        for (uint32_t t = 20; t <= 200; t += 20) {
+            if (t % 100 == 0) assert(motion.keepalive(10, t));
+            motion.update(t);
+        }
+        float before = motion.position();
+        assert(!motion.keepalive(10, 400));
+        assert(!motion.update(400));
+        assert(motion.position() == before);
+        assert(motion.fault() == WristMotion::TIMING);
+        assert(motion.timingTrips() == 1 && motion.maxUpdateGap() == 200);
+        assert(!motion.startSerial(10, 20, 401));
+        assert(motion.startSerial(11, -20, 420));
+        assert(!motion.startSerial(10, 20, 421));
+        motion.update(440);
+        assert(motion.position() < before && motion.position() > before - 0.1f);
+        assert(motion.lastFault() == WristMotion::TIMING);
+    }
+    {
+        WristMotion motion(80, 10, 150);
+        motion.serialSpeed(20, 0);
+        advance(motion, 200, 20);
+        float before = motion.position();
+        motion.update(240);
+        assert(motion.position() - before < 0.401f);
+        assert(motion.fault() == WristMotion::NONE);
+    }
+    {
+        WristMotion motion(80, 10, 150);
+        assert(motion.startSerial(1, 20, 0));
+        for (uint32_t t = 20; t < 300; t += 20) motion.update(t);
+        float before = motion.position();
+        assert(!motion.keepalive(1, 300));
+        assert(motion.fault() == WristMotion::WATCHDOG);
+        assert(motion.watchdogTrips() == 1);
+        assert(!motion.keepalive(1, 301));
+        assert(!motion.startSerial(1, 20, 302));
+        motion.radioSpeed(-20, 303);
+        motion.update(320);
+        assert(motion.source() == WristMotion::SERIAL_CONTROL && motion.position() == before);
+        assert(motion.startSerial(2, 20, 340));
+        assert(motion.endSerial(2, 341));
+        assert(!motion.keepalive(2, 342));
+        assert(!motion.update(360));
+        assert(motion.position() == before);
+    }
+    {
+        WristMotion motion(80, 10, 150);
+        assert(motion.startSerial(32767, 20, 0));
+        assert(motion.endSerial(32767, 1));
+        assert(motion.startSerial(1, -20, 2));
+        assert(!motion.endSerial(32767, 3));
+        assert(!motion.startSerial(32767, 20, 4));
+        assert(!motion.startSerial(1, 30, 5));
+        assert(!motion.keepalive(0, 6));
+        assert(motion.targetSpeed() == -20);
+    }
+    {
         // A delayed loop must not catch up with a large position jump.
         WristMotion motion(80, 10, 150);
         motion.serialSpeed(20, 0);
@@ -124,5 +194,6 @@ int main() {
         assert(motion.position() == before && motion.velocity() == 0);
     }
     std::cout << "PASS: wrist interpolation, heartbeat jitter, stop, watchdog, reversal, "
-                 "limits, radio priority, legacy positions, timer rollover and stalled loop\n";
+                 "limits, explicit sources, sessions/replays, bounded steps, legacy positions, "
+                 "timer rollover and stalled loop\n";
 }

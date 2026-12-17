@@ -58,10 +58,32 @@ Horizontal speed-mode limits are 10–150 degrees; vertical limits are 50–150 
 The serial speed limit is ±60 degrees/s. Radio input is mapped to the same controller.
 
 Refresh speed commands every 100 ms. Without a refresh for 300 ms, movement stops.
-Serial owns each axis for 300 ms after its last valid command, including a stop;
-fresh radio input can take over after this lease expires. Old radio stick values
-are ignored when radio packets stop arriving. A stalled firmware loop never
-replays accumulated movement.
+The boot mode is `serial`. Select `wrist mode radio` explicitly to use the radio;
+`wrist mode serial` switches back. Both mode commands stop both axes and reset
+their sessions. A timeout never changes the selected source. Radio movement
+requires neutral input first, including after a radio connection loss.
+
+Each servo update integrates at most 20 ms of motion. A moving-axis update gap
+above 60 ms stops that axis and latches a `timing` fault rather than making up
+missed motion as one large jump. A heartbeat gap of 300 ms latches a `watchdog`
+fault. Late keepalives cannot resume a faulted or stopped session.
+
+For interactive controls use a fresh session per button press:
+
+```text
+wrist mode serial
+wrist horizontal start 1 20
+wrist horizontal keepalive 1
+wrist horizontal stop 1
+get wrist status
+```
+
+Send `keepalive` every 100 ms while held. Session IDs are 1–32767, increase on
+each new press and wrap to 1 after 32767. Replayed/out-of-order STARTs and stale
+session STOPs are rejected. Only a fresh START (new physical press) may recover
+after a fault. Legacy `speed` commands remain available, but a nonzero legacy
+speed cannot restart after a fault until an explicit speed 0, mode selection or
+position command rearms it. Speed 0 remains an emergency stop in either mode.
 
 `WristServoCalibration` in `WristController.h` defines pulse endpoints, initial
 position and speed-mode limits for each axis. Defaults preserve the Arduino
@@ -89,11 +111,22 @@ Connect at **115200 baud**, commands are terminated by `\n` or `\r`.
 | `wrist vertical <position>`    | Set wrist tilt servo H position (degrees)    | `OK motor <pos>`  |
 | `wrist horizontal speed <-60..60>` | Wrist rotate speed in degrees/s; 0 stops | `OK wrist horizontal speed <value>` |
 | `wrist vertical speed <-60..60>` | Wrist tilt speed in degrees/s; 0 stops | `OK wrist vertical speed <value>` |
+| `wrist mode serial` / `wrist mode radio` | Stop both axes and select a fixed source | `OK wrist mode <source>` |
+| `wrist <axis> start <id> <speed>` | Start a new velocity session | `OK wrist <axis> start <id> <speed>` |
+| `wrist <axis> keepalive <id>` | Refresh an active session without restarting it | `OK wrist <axis> keepalive <id>` |
+| `wrist <axis> stop <id>` | Stop only the matching session | `OK wrist <axis> stop <id>` |
+| `get wrist status` | One-line diagnostic snapshot | `OK wrist status mode=...` |
 | `shoulder horizontal <-255…255>` | Drive shoulder East (+) / West (-) by speed | `OK shoulder horizontal <speed>` |
 | `shoulder vertical <-255…255>`   | Drive shoulder Up (+) / Down (-) by speed   | `OK shoulder vertical <speed>`   |
 
 Commands are case-insensitive. Unknown commands return `ERR: unknown command: <cmd>`.
 Commands must be printable ASCII, contain at most 96 characters, and use strict integer arguments.
+
+Wrist diagnostics contain `h`/`v` fields: `Position`, `PulseUs`, `Velocity`,
+`Target`, `Fault`, `LastFault`, `Watchdogs`, `TimingTrips`, `MaxGapMs`,
+`CommandAgeMs`, `Session`, `Active` and `SourceSwitches`. Positions and pulses
+are commanded values, not measured shaft position or waveform. Counters survive
+fault recovery until MCU reset. Query status on demand, not on every heartbeat.
 
 ### Examples
 
@@ -135,7 +168,7 @@ Arduino hardware. USB integration tests in `tests/firmware/test_wrist_speed.py`
 exercise both directions on one servo at a time and always send speed 0.
 They require firmware 3.1.5 and move real hardware; the native tests do not.
 
-For deployment, flash firmware 3.1.5 first, then use GabotPcClient 0.1.9 and
+For deployment, flash firmware 3.1.6 first, then use GabotPcClient 0.1.10 and
 GabotApp 0.8.11. The Android app's stop/fail-stop sequences include both wrist
 velocity stop commands. No firmware upload is performed by the test scripts.
 

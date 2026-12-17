@@ -43,3 +43,44 @@ def test_wrist_vertical_speed_pulse(wrist_vertical_servo, speed) -> None:
 def test_invalid_wrist_speed_is_rejected(serial_session, command) -> None:
     response = serial_session.command(command, predicate=lambda line: line.startswith("ERR:"))
     assert response.startswith("ERR:")
+
+
+def test_wrist_diagnostics_are_available(serial_session) -> None:
+    response = serial_session.command(
+        "get wrist status", predicate=lambda line: line.startswith("OK wrist status ")
+    )
+    fields = dict(field.split("=", 1) for field in response.split()[3:])
+    assert fields["mode"] in {"serial", "radio"}
+    for axis in ("h", "v"):
+        assert axis + "Position" in fields
+        assert axis + "PulseUs" in fields
+        assert fields[axis + "Fault"] in {"none", "timing", "watchdog"}
+        assert int(fields[axis + "Watchdogs"]) >= 0
+        assert int(fields[axis + "TimingTrips"]) >= 0
+        assert int(fields[axis + "MaxGapMs"]) >= 0
+
+
+def test_wrist_horizontal_session_pulse(wrist_horizontal_servo) -> None:
+    session = wrist_horizontal_servo
+    session.expect_command("wrist mode serial", "OK wrist mode serial", "Selecting serial wrist mode")
+    try:
+        session.expect_command("wrist horizontal start 1 20", "OK wrist horizontal start 1 20",
+                               "Starting horizontal wrist session at 20 degrees/s")
+        time.sleep(0.1)
+        session.expect_command("wrist horizontal keepalive 1", "OK wrist horizontal keepalive 1",
+                               "Refreshing horizontal wrist session")
+    finally:
+        session.expect_command("wrist horizontal speed 0", "OK wrist horizontal speed 0",
+                               "Stopping horizontal wrist")
+    response = session.command("wrist horizontal keepalive 1", predicate=lambda line: line.startswith("ERR:"))
+    assert response.startswith("ERR: wrist horizontal ")
+
+
+@pytest.mark.parametrize("command", [
+    "wrist horizontal start 0 20", "wrist vertical start 32768 20",
+    "wrist horizontal start 1 0", "wrist vertical start 1 61",
+    "wrist horizontal keepalive xyz", "wrist vertical stop -1",
+])
+def test_invalid_wrist_session_is_rejected(serial_session, command) -> None:
+    response = serial_session.command(command, predicate=lambda line: line.startswith("ERR:"))
+    assert response.startswith("ERR:")

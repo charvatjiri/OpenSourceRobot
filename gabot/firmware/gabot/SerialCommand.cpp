@@ -85,6 +85,18 @@ int SerialCommand::processCommand(String cmd)
     if (normalized == "get version" || normalized == "version") {
         returnVal = cmdGetVersion();
     }
+    else if (normalized == "get wrist status") {
+        if (!m_wrist) return SerialCmd_Error;
+        m_wrist->printStatus();
+        returnVal = SerialCmd_Success;
+    }
+    else if (normalized == "wrist mode serial" || normalized == "wrist mode radio") {
+        if (!m_wrist) return SerialCmd_Error;
+        bool serialMode = normalized == "wrist mode serial";
+        m_wrist->selectSource(serialMode ? WristMotion::SERIAL_CONTROL : WristMotion::RADIO_CONTROL);
+        Serial.println(serialMode ? F("OK wrist mode serial") : F("OK wrist mode radio"));
+        returnVal = SerialCmd_Success;
+    }
     else if (normalized.startsWith("grab ")) {
         returnVal = cmdGrab(cmd.substring(5));
     }
@@ -181,6 +193,35 @@ int SerialCommand::cmdWrist(String args, bool horizontal)
     args.trim();
     String normalized = args;
     normalized.toLowerCase();
+    if (normalized.startsWith("start ") || normalized.startsWith("keepalive ") ||
+        normalized.startsWith("stop ")) {
+        bool start = normalized.startsWith("start ");
+        bool keepalive = normalized.startsWith("keepalive ");
+        String body = normalized.substring(start ? 6 : keepalive ? 10 : 5);
+        body.trim();
+        int separator = body.indexOf(' ');
+        int session, speed = 0;
+        bool valid = m_wrist && parseInteger(start ? body.substring(0, separator) : body, session);
+        if (start) valid = separator > 0 && valid && parseInteger(body.substring(separator + 1), speed)
+            && speed != 0 && speed >= -WristMotion::MAX_SPEED && speed <= WristMotion::MAX_SPEED;
+        if (!valid || session <= 0) {
+            Serial.println(F("ERR: invalid wrist session command"));
+            return SerialCmd_Error;
+        }
+        bool accepted = start ? m_wrist->start(horizontal, session, speed) :
+            keepalive ? m_wrist->keepalive(horizontal, session) : m_wrist->end(horizontal, session);
+        if (!accepted) {
+            Serial.print(horizontal ? F("ERR: wrist horizontal ") : F("ERR: wrist vertical "));
+            Serial.println(m_wrist->rejection(horizontal));
+            return SerialCmd_Error;
+        }
+        Serial.print(horizontal ? F("OK wrist horizontal ") : F("OK wrist vertical "));
+        Serial.print(start ? F("start ") : keepalive ? F("keepalive ") : F("stop "));
+        Serial.print(session);
+        if (start) { Serial.print(' '); Serial.print(speed); }
+        Serial.println();
+        return SerialCmd_Success;
+    }
     bool speedMode = normalized.startsWith("speed ");
     int value;
     if (!m_wrist || !parseInteger(speedMode ? args.substring(6) : args, value)) {
@@ -192,14 +233,21 @@ int SerialCommand::cmdWrist(String args, bool horizontal)
             Serial.println(F("ERR: wrist speed out of range (-60..60)"));
             return SerialCmd_Error;
         }
-        m_wrist->serialSpeed(horizontal, value);
+        if (!m_wrist->serialSpeed(horizontal, value)) {
+            Serial.print(horizontal ? F("ERR: wrist horizontal ") : F("ERR: wrist vertical "));
+            Serial.println(m_wrist->rejection(horizontal));
+            return SerialCmd_Error;
+        }
         Serial.print(horizontal ? F("OK wrist horizontal speed ") : F("OK wrist vertical speed "));
     } else {
         if (value < 0 || value > 180) {
             Serial.println(F("ERR: motor position out of range (0..180)"));
             return SerialCmd_Error;
         }
-        m_wrist->serialPosition(horizontal, value);
+        if (!m_wrist->serialPosition(horizontal, value)) {
+            Serial.println(F("ERR: wrist radio mode selected"));
+            return SerialCmd_Error;
+        }
         Serial.print(F("OK motor "));
     }
     Serial.println(value);

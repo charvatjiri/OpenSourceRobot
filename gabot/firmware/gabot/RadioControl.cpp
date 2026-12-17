@@ -50,6 +50,7 @@ RadioControl::RadioControl()
     memset(m_data, 0, sizeof(m_data));
     memset(m_element, 0, sizeof(m_element));
     memset(m_EL, 0, sizeof(m_EL));
+    m_wristNeedsNeutral[0] = m_wristNeedsNeutral[1] = true;
     memset(&m_pins, 0, sizeof(m_pins));
 }
 
@@ -124,6 +125,7 @@ void RadioControl::processRadioData()
             m_radioOK = 1;
         } else {
             m_data[0] = m_data[0] & 0x0F;
+            if (m_data[0] < 2 && m_data[1] == 0) m_wristNeedsNeutral[m_data[0]] = false;
             m_EL[m_data[0]] = HIGH;
             m_element[m_data[0]] = m_data[1];
         }
@@ -212,7 +214,11 @@ void RadioControl::processWristServos()
     if (!m_wrist) return;
     bool fresh = m_haveRadioInput && millis() - m_lastRadioMs < WristMotion::WATCHDOG_MS;
     for (int axis = 0; axis < 2; ++axis) {
-        int value = fresh ? (int)(int8_t)m_element[axis] : 0;
+        if (!fresh) {
+            m_wristNeedsNeutral[axis] = true;
+            m_element[axis] = 0;
+        }
+        int value = fresh && !m_wristNeedsNeutral[axis] ? (int)(int8_t)m_element[axis] : 0;
         int magnitude = abs(value);
         if (magnitude > 127) magnitude = 127;
         // Retain the radio's variable-rate feel, capped at the serial speed limit.

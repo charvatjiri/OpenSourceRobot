@@ -66,6 +66,7 @@ private:
     WristController* m_wrist;
     unsigned long m_lastRadioMs;
     bool m_haveRadioInput;
+    bool m_wristNeedsNeutral[2];
 
     MotorPins m_pins;
 
